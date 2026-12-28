@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101820">
+<title>HOME INVASION — AR Target Game</title>
+<style>
+*{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:Tahoma,Arial,sans-serif}
+#stage{position:fixed;inset:0;background:#111;overflow:hidden}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover}
+video{transform:scaleX(-1)} canvas{touch-action:manipulation}
+#hud{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:14px}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.pill{background:#071018c9;border:1px solid #ffffff30;border-radius:14px;padding:9px 12px;font-size:13px;backdrop-filter:blur(8px)}
+#message{position:absolute;top:23%;left:50%;transform:translateX(-50%);background:#071018d9;border:1px solid #ffffff40;border-radius:14px;padding:12px 16px;text-align:center;width:min(88%,360px);font-size:14px;line-height:1.8}
+.bottom{display:flex;align-items:end;justify-content:space-between;gap:12px}
+#shoot{pointer-events:auto;border:3px solid #fff8;background:#d52b35dd;color:white;width:86px;height:86px;border-radius:50%;font-size:17px;font-weight:bold;box-shadow:0 4px 24px #0008}
+#start{pointer-events:auto;background:#e8b44d;color:#151515;border:0;border-radius:12px;padding:13px 16px;font-weight:bold;font-size:15px}
+#reload{pointer-events:auto;background:#ffffff20;color:white;border:1px solid #ffffff55;border-radius:12px;padding:12px}
+#aim{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:38px;height:38px;border:1px solid #ffffffb0;border-radius:50%;pointer-events:none}
+#aim:before,#aim:after{content:"";position:absolute;background:#fff;opacity:.85}
+#aim:before{width:1px;height:54px;left:18px;top:-9px}#aim:after{height:1px;width:54px;top:18px;left:-9px}
+#permission{position:absolute;inset:0;background:linear-gradient(145deg,#172b3b,#090e14);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+.panel{max-width:430px}.panel h1{font-size:26px;margin:0 0 10px}.panel p{line-height:1.9;color:#d4dde5;font-size:14px}
+.note{font-size:12px!important;color:#aab8c5!important}
+.hidden{display:none!important}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+@media(min-width:700px){#hud{padding:22px}.pill{font-size:15px}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="camera" autoplay playsinline muted></video>
+  <canvas id="game"></canvas>
+  <div id="aim"></div><div class="flash" id="flash"></div>
+  <div id="hud">
+    <div class="top">
+      <div class="pill">امتیاز: <b id="score">۰</b></div>
+      <div class="pill">موج: <b id="wave">۱</b></div>
+      <div class="pill">جان: <b id="health">۳</b>　 خشاب: <b id="ammo">۶</b></div>
+    </div>
+    <div id="message">دشمن‌های تمرینی وارد محیط می‌شوند.<br>فقط اهداف مجازی را روی صفحه لمس کن.</div>
+    <div class="bottom">
+      <div><button id="start">شروع بازی</button> <button id="reload">تعویض خشاب ↻</button></div>
+      <button id="shoot">شلیک</button>
+    </div>
+  </div>
+  <div id="permission">
+    <div class="panel">
+      <h1>HOME INVASION</h1>
+      <p>یک بازی هدف‌گیری واقعیت افزوده با دوربین گوشی. دشمن‌ها کاملاً مجازی‌اند و روی تصویر دوربین نمایش داده می‌شوند.</p>
+      <button id="enable" style="background:#e8b44d;color:#151515;border:0;border-radius:12px;padding:14px 20px;font-weight:bold;font-size:16px">فعال‌کردن دوربین</button>
+      <p class="note">برای اجازه دوربین، صفحه باید از HTTPS یا localhost باز شود. دوربین فقط برای نمایش تصویر زنده استفاده می‌شود.</p>
+    </div>
+  </div>
+</div>
+<script>
+const video=document.getElementById('camera'), canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let enemies=[],score=0,ammo=6,health=3,wave=1,running=false,last=0,spawnTimer=0,stream=null;
+const fa=n=>String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
+function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+addEventListener('resize',resize);resize();
+function spawn(){const w=innerWidth,h=innerHeight;const scale=.72+Math.random()*.38;enemies.push({x: w*(.17+Math.random()*.66),y:h*(.30+Math.random()*.35),s:scale,hp:1,life:8+Math.random()*5,phase:Math.random()*6.28,hit:false})}
+function drawEnemy(e,t){
+ const s=e.s, x=e.x+Math.sin(t*.0015+e.phase)*12, y=e.y+Math.cos(t*.001+e.phase)*4;
+ ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+ // ground shadow
+ ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(0,84,29,8,0,0,Math.PI*2);ctx.fill();
+ // legs and boots
+ ctx.fillStyle='#171d22';ctx.fillRect(-18,40,15,39);ctx.fillRect(4,40,15,39);
+ ctx.fillStyle='#090d10';ctx.fillRect(-22,73,22,10);ctx.fillRect(1,73,23,10);
+ // torso, tactical clothing
+ ctx.fillStyle='#303b3c';ctx.beginPath();ctx.moveTo(-22,-7);ctx.lineTo(22,-7);ctx.lineTo(28,45);ctx.lineTo(-27,45);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#46504b';ctx.fillRect(-18,1,36,23);
+ ctx.fillStyle='#202a2a';ctx.fillRect(-25,0,10,31);ctx.fillRect(15,0,10,31);
+ // arms
+ ctx.strokeStyle='#303b3c';ctx.lineWidth=11;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-20,2);ctx.lineTo(-34,28);ctx.moveTo(20,2);ctx.lineTo(31,27);ctx.stroke();
+ // neck + head
+ ctx.fillStyle='#b88d72';ctx.fillRect(-6,-17,12,12);
+ ctx.fillStyle='#b88d72';ctx.beginPath();ctx.arc(0,-29,13,0,Math.PI*2);ctx.fill();
+ // dark hood / hair and face details
+ ctx.fillStyle='#1b2428';ctx.beginPath();ctx.arc(0,-33,14,Math.PI,Math.PI*2);ctx.fill();ctx.fillRect(-14,-33,28,5);
+ ctx.fillStyle='#171717';ctx.fillRect(-8,-30,5,2);ctx.fillRect(3,-30,5,2);
+ // vest straps and pouches
+ ctx.strokeStyle='#171f20';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-12,-4);ctx.lineTo(10,31);ctx.moveTo(12,-4);ctx.lineTo(-9,31);ctx.stroke();
+ ctx.fillStyle='#161d1d';ctx.fillRect(-17,17,11,12);ctx.fillRect(6,17,11,12);
+ // target marker
+ ctx.strokeStyle='#f3c45b';ctx.lineWidth=2;ctx.strokeRect(-37,-51,74,143);
+ ctx.fillStyle='#f3c45b';ctx.font='bold 11px Tahoma';ctx.textAlign='center';ctx.fillText('هدف مجازی',0,-57);
+ ctx.restore();
+ return {x,y};
+}
+function loop(t){if(!running)return;const dt=Math.min((t-last)/1000,.05)||0;last=t;ctx.clearRect(0,0,innerWidth,innerHeight);
+ spawnTimer+=dt;if(spawnTimer>Math.max(1.1,2.8-wave*.18)&&enemies.length<4){spawn();spawnTimer=0}
+ enemies=enemies.filter(e=>{e.life-=dt;if(e.life<=0){health--; $('health').textContent=fa(health);if(health<=0){endGame();return false}return false}drawEnemy(e,t);return true});
+ if(enemies.length===0&&score>0&&score%5===0){wave++;$('wave').textContent=fa(wave)}
+ requestAnimationFrame(loop)}
+function start(){if(!stream){$('message').textContent='اول دوربین را فعال کن.';return}score=0;ammo=6;health=3;wave=1;enemies=[];running=true;last=0;spawnTimer=0;updateHud();$('message').textContent='اهداف مجازی را لمس کن یا دکمه شلیک را بزن!';setTimeout(()=>$('message').classList.add('hidden'),1800);requestAnimationFrame(loop)}
+function updateHud(){$('score').textContent=fa(score);$('ammo').textContent=fa(ammo);$('health').textContent=fa(health);$('wave').textContent=fa(wave)}
+function endGame(){running=false;$('message').classList.remove('hidden');$('message').innerHTML='پایان بازی!<br>امتیاز نهایی: '+fa(score)+'<br>برای تلاش دوباره «شروع بازی» را بزن.'}
+function shootAt(x,y){if(!running)return;if(ammo<=0){$('message').classList.remove('hidden');$('message').textContent='خشاب خالی است؛ تعویض خشاب را بزن.';return}ammo--;let hit=-1;
+ for(let i=enemies.length-1;i>=0;i--){const e=enemies[i],ex=e.x+Math.sin(performance.now()*.0015+e.phase)*12,ey=e.y+Math.cos(performance.now()*.001+e.phase)*4;if(Math.abs(x-ex)<42*e.s&&y>ey-55*e.s&&y<ey+85*e.s){hit=i;break}}
+ if(hit>=0){enemies.splice(hit,1);score+=10;$('message').classList.remove('hidden');$('message').textContent='هدف مجازی زده شد! +۱۰';setTimeout(()=>$('message').classList.add('hidden'),650)}
+ const f=$('flash');f.style.opacity='.22';setTimeout(()=>f.style.opacity='0',55);updateHud()}
+canvas.addEventListener('pointerdown',e=>shootAt(e.clientX,e.clientY));
+$('shoot').onclick=()=>shootAt(innerWidth/2,innerHeight/2);
+$('reload').onclick=()=>{if(running){ammo=6;updateHud();$('message').classList.remove('hidden');$('message').textContent='خشاب پر شد.';setTimeout(()=>$('message').classList.add('hidden'),650)}};
+$('start').onclick=start;
+$('enable').onclick=async()=>{try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});video.srcObject=stream;$('permission').classList.add('hidden');$('message').classList.remove('hidden');$('message').textContent='دوربین آماده است. شروع بازی را بزن.'}catch(e){alert('دسترسی دوربین ممکن نشد. مجوز دوربین را بررسی کن و صفحه را با HTTPS باز کن.')}};
+</script>
+</body></html>
